@@ -75,7 +75,7 @@ def plot_region(args, region, var):
         if i >= len(systems):
             ax.set_visible(False)
             continue
-        ax.tick_params(axis='both', labelsize=15)
+        ax.tick_params(axis='both', labelsize=20)
         ax.set_xlabel(f"Model − observation error ({UNITS.get(var, var)})", fontsize=16)
         ax.set_ylim(args.max_depth, 0)
         if i % 2 == 0:
@@ -106,7 +106,7 @@ def plot_region(args, region, var):
         d = depth[valid]
         v = {key: x[valid] for key, x in data.items()}
         ax.axvline(0, color='black', linewidth=1)
-        h1, = ax.plot(v['bias'], d, color='darkturquoise', linewidth=2.3, label='Mean bias (model − obs)')
+        h1, = ax.plot(v['bias'], d, color='red', linewidth=3.2, zorder=10, label='Mean bias (model − obs)')
         h2, = ax.plot(v['q1'], d, color='goldenrod', linewidth=1.3, label='Q1–Q99 signed error')
         ax.plot(v['q99'], d, color='goldenrod', linewidth=1.3)
         h3 = ax.fill_betweenx(d, v['q5'], v['q95'], color='royalblue', alpha=.25, label='Q5–Q95 signed error')
