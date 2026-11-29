@@ -68,8 +68,18 @@ def load_profile(path, region, leadtime):
 
 def plot_region(args, region, var):
     systems = args.systems
-    fig, axes = plt.subplots(1, len(systems), figsize=(5 * len(systems), 8), sharey=True, squeeze=False)
-    axes = axes[0]
+    nrows = (len(systems) + 1) // 2
+    fig, grid = plt.subplots(nrows, 2, figsize=(15, 7 * nrows), sharey=True, squeeze=False)
+    axes = grid.ravel()
+    for i, ax in enumerate(axes):
+        if i >= len(systems):
+            ax.set_visible(False)
+            continue
+        ax.tick_params(axis='both', labelsize=15)
+        ax.set_xlabel(f"Model − observation error ({UNITS.get(var, var)})", fontsize=16)
+        ax.set_ylim(args.max_depth, 0)
+        if i % 2 == 0:
+            ax.set_ylabel('Depth (m)', fontsize=16)
     all_handles = None
     plotted = 0
     for ax, system in zip(axes, systems):
@@ -78,20 +88,20 @@ def plot_region(args, region, var):
         path = args.input_dir / filename
         if not path.is_file():
             ax.text(.5, .5, 'File not found', ha='center', va='center', transform=ax.transAxes)
-            ax.set_title(system)
+            ax.set_title(system, fontsize=18, fontweight='bold')
             print(f'WARNING: missing {path}')
             continue
         try:
             depth, data, counts = load_profile(path, region, args.leadtime)
         except (ValueError, KeyError) as exc:
             ax.text(.5, .5, 'No usable statistics', ha='center', va='center', transform=ax.transAxes)
-            ax.set_title(system)
+            ax.set_title(system, fontsize=18, fontweight='bold')
             print(f'WARNING: {exc}')
             continue
         valid = np.isfinite(data['bias']) & (counts > 0) & (depth <= args.max_depth)
         if not np.any(valid):
             ax.text(.5, .5, 'No valid observations', ha='center', va='center', transform=ax.transAxes)
-            ax.set_title(system)
+            ax.set_title(system, fontsize=18, fontweight='bold')
             continue
         d = depth[valid]
         v = {key: x[valid] for key, x in data.items()}
@@ -101,8 +111,7 @@ def plot_region(args, region, var):
         ax.plot(v['q99'], d, color='goldenrod', linewidth=1.3)
         h3 = ax.fill_betweenx(d, v['q5'], v['q95'], color='royalblue', alpha=.25, label='Q5–Q95 signed error')
         h4 = ax.fill_betweenx(d, v['q25'], v['q75'], color='royalblue', alpha=.5, label='Q25–Q75 signed error')
-        ax.set_title(system, fontweight='bold')
-        ax.set_xlabel(f"Model − observation error ({UNITS.get(var, var)})")
+        ax.set_title(system, fontsize=18, fontweight='bold')
         ax.grid(linestyle='--', alpha=.35)
         ax.set_ylim(args.max_depth, 0)
         if args.xlim is not None:
@@ -113,12 +122,11 @@ def plot_region(args, region, var):
             ax.set_xlim(-extent, extent) if extent > 0 else ax.set_xlim(-1, 1)
         all_handles = [h1, h2, h3, h4]
         plotted += 1
-    axes[0].set_ylabel('Depth (m)')
     fig.suptitle(f"{LABELS.get(var, var)} — {region} — leadtime {args.leadtime}\n"
-                 f"{args.date1}–{args.date2} | signed-error percentiles", fontweight='bold')
+                 f"{args.date1}–{args.date2} | signed-error percentiles", fontsize=20, fontweight='bold')
     if all_handles:
-        fig.legend(handles=all_handles, loc='lower center', ncol=2, bbox_to_anchor=(.5, .015))
-    fig.tight_layout(rect=(0, .09, 1, .91))
+        fig.legend(handles=all_handles, loc='lower center', ncol=2, fontsize=15, bbox_to_anchor=(.5, .015))
+    fig.tight_layout(rect=(0, .075, 1, .93), h_pad=2.5, w_pad=2.0)
     safe_region = re.sub(r'[^A-Za-z0-9_-]+', '_', region).strip('_')
     out = args.output_dir / f'{safe_region}_profile_percentiles_LT{args.leadtime}_{var}_{args.date1}_{args.date2}.png'
     if plotted:
