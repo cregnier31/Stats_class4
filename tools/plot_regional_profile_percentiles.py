@@ -83,7 +83,7 @@ def plot_region(args, region, var):
     all_handles = None
     plotted = 0
     for ax, system in zip(axes, systems):
-        filename = (f'results_regional_scores_class4_{args.data}_{system}_{var}'
+        filename = (f'results_regional_scores_class4_optim_{args.data}_{system}_{var}'
                     f'_forecast_{args.date1}_{args.date2}.nc')
         path = args.input_dir / filename
         if not path.is_file():
@@ -139,9 +139,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input-dir', type=Path, default=Path('/sortref/calval/CLASS4_scores'))
     parser.add_argument('--output-dir', type=Path, default=Path('../imgs/Error_profiles'))
-    parser.add_argument('--date1', default='20241001')
+    parser.add_argument('--date1', default='20240101')
     parser.add_argument('--date2', default='20241231')
-    parser.add_argument('--systems', nargs='+', default=['GLO12', 'GLONET', 'GLOENS'])
+    parser.add_argument('--systems', nargs='+', default=['GLO12', 'glonet', 'glow', 'glo4-ens50'])
     parser.add_argument('--variables', nargs='+', default=['so', 'thetao'])
     parser.add_argument('--data', default='profile_PR_PF')
     parser.add_argument('--regions', nargs='+', help='Region names (default: all regions in first available file)')
@@ -157,7 +157,7 @@ def main():
         regions = None
         for system in args.systems:
             for var in args.variables:
-                path = args.input_dir / (f'results_regional_scores_class4_{args.data}_{system}_{var}'
+                path = args.input_dir / (f'results_regional_scores_class4_optim_{args.data}_{system}_{var}'
                                          f'_forecast_{args.date1}_{args.date2}.nc')
                 if path.exists():
                     with xr.open_dataset(path) as ds:
