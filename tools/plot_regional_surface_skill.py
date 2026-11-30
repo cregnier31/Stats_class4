@@ -24,13 +24,15 @@ def find_file(args, system, variable):
     aliases = ALIASES.get(system.upper(), (system,))
     prefixes = {"auto": ("optim_", ""), "optim": ("optim_",),
                 "original": ("",)}[args.source]
+    variables = ("tos", "thetao") if args.data == "profile_TS_DB" and system.lower() in ("gloens", "glo4-ens50") else ("thetao", "tos") if args.data == "profile_TS_DB" else (variable,)
     for prefix in prefixes:
         for alias in aliases:
-            path = args.input_dir / (
-                f"results_regional_scores_class4_{prefix}{args.data}_{alias}_"
-                f"{variable}_forecast_{args.date1}_{args.date2}.nc")
-            if path.is_file():
-                return path
+            for file_variable in variables:
+                path = args.input_dir / (
+                    f"results_regional_scores_class4_{prefix}{args.data}_{alias}_"
+                    f"{file_variable}_forecast_{args.date1}_{args.date2}.nc")
+                if path.is_file():
+                    return path
     return None
 
 
@@ -71,7 +73,7 @@ def plot_region(data, region, variable, args):
     for i, (system, ds) in enumerate(data.items()):
         if region not in ds.regions.values:
             continue
-        color = f"C{i % 10}"
+        color = {"GLO12": "tab:orange", "GLOENS": "tab:blue", "GLONET": "tab:green", "GLOW": "tab:red"}.get(system.upper(), f"C{i % 10}")
         sq = next((ds[k] for k in ("cumul_sq_diff", "cumul_squared_diff") if k in ds), None)
         rmsd = np.sqrt(sq / ds.n_obs.where(ds.n_obs > 0)) if sq is not None else ds.rmsd
         daily = ds.rmsd_daily
