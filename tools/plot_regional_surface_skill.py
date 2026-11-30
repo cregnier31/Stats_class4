@@ -219,6 +219,45 @@ def plot_combined(data, region, variable, args):
     print(f"Saved {path}")
 
 
+def plot_climatology_skill(data, region, variable, args):
+    """MSE skill relative to climatology on each model's common sample."""
+    fig, ax = plt.subplots(figsize=(12.5, 8))
+    colors = {"GLOENS": "tab:blue", "GLONET": "tab:green",
+              "GLOW": "tab:red", "GLO12": "tab:orange"}
+    plotted = False
+    for system, ds in data.items():
+        if region not in ds.regions.values or "current_common_scores" not in ds:
+            continue
+        scores = ds.current_common_scores.sel(regions=region, current_metric="rmsd", drop=True)
+        m = scores.sel(current_product="model", drop=True)
+        c = scores.sel(current_product="climatology", drop=True)
+        ss = (1 - (m / c.where(c > 0))**2).where(np.isfinite(m) & np.isfinite(c))
+        if "current_common_count" in ds:
+            ss = ss.where(ds.current_common_count.sel(regions=region) > 0)
+        ss = ss.transpose("leadtime")
+        if not np.isfinite(ss.values).any():
+            continue
+        ax.plot(ss.leadtime.values + 1, ss.values, "-o", lw=2,
+                color=colors.get(system.upper()),
+                label="GLONET3" if system.upper() == "GLOW" else system)
+        plotted = True
+    if plotted:
+        ax.axhline(0, color="black", ls="--", label="Climatology reference")
+        ax.set_xlabel("Forecast lead time (days)", fontsize=17)
+        ax.set_ylabel("MSE skill score relative to climatology", fontsize=17)
+        ax.tick_params(axis="both", labelsize=15)
+        ax.xaxis.set_major_locator(MultipleLocator(1))
+        ax.grid(True, linestyle="--", alpha=.3)
+        ax.legend(fontsize=13)
+        ax.set_title(f"{args.data} {variable} - {region}\\n{args.date1}_{args.date2}", fontsize=17)
+        safe = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(region)).strip("_")
+        path = args.output_dir / (f"{args.data}_{variable}_{safe}_{args.date1}_"
+                                  f"{args.date2}_climatology_skill.png")
+        fig.savefig(path, dpi=args.dpi, bbox_inches="tight")
+        print(f"Saved {path}")
+    plt.close(fig)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--input-dir", type=Path, default=Path("/sortref/calval/CLASS4_scores"))
@@ -255,6 +294,8 @@ def main():
                 continue
             plot_region(data, region, variable, args)
             plot_combined(data, region, variable, args)
+            if args.data.startswith("DRIFTER"):
+                plot_climatology_skill(data, region, variable, args)
             plot_correlation(data, region, variable, args, "pearson correlation")
             if args.acc:
                 plot_correlation(data, region, variable, args, "anomaly correlation")
