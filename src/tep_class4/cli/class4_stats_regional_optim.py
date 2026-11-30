@@ -586,6 +586,10 @@ def main(level=2):
 
                     for ind_time, cache_key, obs_data, tab_results, is_2D, clim, interp_seconds in interpolated_forecasts():
                         timings['Interpolation worker time' if args.workers > 1 else 'Interpolation'] += interp_seconds
+                        if selected_var == 'profile_TS_DB' and clim is not None:
+                            target = np.shape(tab_results['observation'])
+                            if np.ndim(clim) == 1 and target == (len(clim), 1, 1):
+                                clim = np.asarray(clim).reshape(target)
                         if clim is not None and np.shape(clim) != np.shape(tab_results['observation']):
                             log.warning('Climatology shape does not match observations; skipping ACC')
                             clim = None
@@ -672,18 +676,19 @@ def main(level=2):
                                     dispersion_samples.setdefault(
                                         (iregion, ind_time), []
                                     ).append(np.column_stack(pairs))
-                                if current_samples is not None and clim is not None:
+                                if clim is not None and (is_drifter or selected_var == 'profile_TS_DB'):
                                     m = np.ma.filled(np.ma.asarray(regional_model, dtype=float), np.nan).reshape(-1)
                                     o = np.ma.filled(np.ma.asarray(regional_observation, dtype=float), np.nan).reshape(-1)
                                     c = np.asarray(clim[region_mask]).reshape(-1)
                                     q = np.asarray(regional_qc).reshape(-1)
                                     good = (np.isfinite(m) & np.isfinite(o) & np.isfinite(c)
                                             & (np.abs(m) <= 1.e30) & (np.abs(o) <= 1.e30)
-                                            & (np.abs(c) <= 1.e30) & (q == 1))
+                                            & (np.abs(c) <= 1.e30) & (q == (1 if is_drifter else 0)))
                                     m, o, c = m[good], o[good], c[good]
                                     key = (iregion, ind_time)
                                     if m.size:
-                                        current_samples.setdefault(key, []).append(np.column_stack((m, o, c)))
+                                        if current_samples is not None:
+                                            current_samples.setdefault(key, []).append(np.column_stack((m, o, c)))
                                         pa, ra = m-c, o-c
                                         anomaly_sums.setdefault(key, np.zeros(4))[:] += [
                                             len(pa), np.dot(pa, ra), np.dot(pa, pa), np.dot(ra, ra)]
