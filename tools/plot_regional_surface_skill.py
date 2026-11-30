@@ -258,6 +258,79 @@ def plot_climatology_skill(data, region, variable, args):
     plt.close(fig)
 
 
+def plot_combined_climatology(data, region, variable, args):
+    """Common-sample RMSD, mean bias and MSE skill on one figure."""
+    from matplotlib.lines import Line2D
+    fig, ax = plt.subplots(figsize=(15, 9))
+    right = ax.twinx()
+    colors = {"GLOENS": "tab:blue", "GLO12": "tab:orange",
+              "GLONET": "tab:green", "GLOW": "tab:red"}
+    handles = []
+    maxlead = 0
+    for i, (system, ds) in enumerate(data.items()):
+        if region not in ds.regions.values or "current_common_scores" not in ds:
+            continue
+        scores = ds.current_common_scores.sel(regions=region, drop=True)
+        model = scores.sel(current_product="model", drop=True)
+        rmsd = model.sel(current_metric="rmsd", drop=True)
+        bias = model.sel(current_metric="bias", drop=True)
+        clim = scores.sel(current_product="climatology", current_metric="rmsd", drop=True)
+        ss = (1 - (rmsd / clim.where(clim > 0))**2).where(
+            np.isfinite(rmsd) & np.isfinite(clim))
+        if "current_common_count" in ds:
+            valid = ds.current_common_count.sel(regions=region) > 0
+            rmsd, bias, ss = (a.where(valid) for a in (rmsd, bias, ss))
+        if not np.isfinite(ss.values).any():
+            continue
+        x = rmsd.leadtime.values + 1
+        maxlead = max(maxlead, int(np.max(x)))
+        color = colors.get(system.upper(), f"C{i % 10}")
+        ax.plot(x, rmsd.transpose("leadtime"), "-o", color=color, lw=2, ms=4)
+        ax.plot(x, bias.transpose("leadtime"), ":s", color=color, lw=2, ms=4)
+        right.plot(x, ss.transpose("leadtime"), "--^", color=color, lw=2, ms=4)
+        handles.append(Line2D([0], [0], color=color, lw=3,
+                              label="GLONET3" if system.upper() == "GLOW" else system))
+    if not handles:
+        plt.close(fig)
+        return
+    ax.set_xlabel("Forecast lead time (days)", fontsize=20)
+    ax.set_ylabel("RMSD / mean bias (m/s)", fontsize=20)
+    right.set_ylabel("MSE skill score against climatology", fontsize=20)
+    ax.set_xlim(.5, maxlead + .5)
+    ax.xaxis.set_major_locator(MultipleLocator(1))
+    # Align zero on both axes without clipping negative skill values.
+    for a in (ax, right):
+        lo, hi = a.get_ylim()
+        a.set_ylim(min(lo, 0), max(hi, 0))
+        a.tick_params(axis="both", labelsize=17)
+    lo1, hi1 = ax.get_ylim()
+    lo2, hi2 = right.get_ylim()
+    f = max(.15, -lo1/(hi1-lo1), -lo2/(hi2-lo2))
+    f = min(f, .95)
+    for a in (ax, right):
+        lo, hi = a.get_ylim()
+        span = max(hi/(1-f), -lo/f)
+        a.set_ylim(-f*span, (1-f)*span)
+    ax.axhline(0, color="gray", ls="--", lw=1)
+    ax.grid(True, linestyle="--", alpha=.3)
+    stats = [Line2D([0], [0], color="black", marker="o", label="RMSD"),
+             Line2D([0], [0], color="black", ls=":", marker="s", label="Mean bias"),
+             Line2D([0], [0], color="black", ls="--", marker="^", label="MSE skill")]
+    fig.legend(handles=stats, title="Statistics", loc="lower left",
+               bbox_to_anchor=(.08, .015), ncol=3, fontsize=13)
+    fig.legend(handles=handles, title="Models", loc="lower right",
+               bbox_to_anchor=(.94, .015), ncol=len(handles), fontsize=13)
+    fig.suptitle(f"{args.data} {variable} - {region} - Common-sample forecast scores\n"
+                 f"Date: {args.date1}_{args.date2}", fontsize=20)
+    fig.subplots_adjust(bottom=.20, top=.88, left=.09, right=.88)
+    safe = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(region)).strip("_")
+    path = args.output_dir / (f"{args.data}_{variable}_{safe}_{args.date1}_"
+                              f"{args.date2}_rmsd_bias_climatology_skill.png")
+    fig.savefig(path, dpi=args.dpi, bbox_inches="tight")
+    plt.close(fig)
+    print(f"Saved {path}")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--input-dir", type=Path, default=Path("/sortref/calval/CLASS4_scores"))
@@ -296,6 +369,7 @@ def main():
             plot_combined(data, region, variable, args)
             if args.data.startswith("DRIFTER"):
                 plot_climatology_skill(data, region, variable, args)
+                plot_combined_climatology(data, region, variable, args)
             plot_correlation(data, region, variable, args, "pearson correlation")
             if args.acc:
                 plot_correlation(data, region, variable, args, "anomaly correlation")
