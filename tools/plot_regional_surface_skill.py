@@ -8,6 +8,7 @@ import warnings
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.ticker import MultipleLocator
 import numpy as np
 import xarray as xr
 
@@ -115,6 +116,41 @@ def plot_region(data, region, variable, args):
     print(f"Saved {path}")
 
 
+def plot_correlation(data, region, variable, args, metric):
+    fig, ax = plt.subplots(figsize=(12.5, 8))
+    colors = {"GLOENS": "tab:blue", "glo4-ens50": "tab:blue",
+              "GLONET": "tab:green", "GLOW": "tab:red", "GLO12": "tab:orange"}
+    plotted = False
+    for system, ds in data.items():
+        if region not in ds.regions.values:
+            continue
+        a = skill(ds, metric)
+        if a is None or not np.isfinite(a.sel(regions=region).values).any():
+            warnings.warn(f"{system} {region} {variable}: no finite {metric}")
+            continue
+        a = a.sel(regions=region).transpose("leadtime")
+        x = np.arange(1, a.sizes["leadtime"] + 1)
+        ax.plot(x, a.values, color=colors.get(system, colors.get(system.upper())),
+                marker="o", linewidth=2, label=system)
+        plotted = True
+    if plotted:
+        ax.set_xlabel("Forecast lead time (days)", fontsize=17)
+        ax.set_ylabel(metric.capitalize(), fontsize=17)
+        ax.tick_params(axis="both", labelsize=15)
+        ax.xaxis.set_major_locator(MultipleLocator(1))
+        ax.grid(True, linestyle="--", alpha=.3)
+        ax.legend(loc="upper center", bbox_to_anchor=(.5, -.12), ncol=4,
+                  fontsize=13, title="Models")
+        ax.set_title(f"{args.data} {variable} - {region} - {metric}\n"
+                     f"Date: {args.date1}_{args.date2}", fontsize=17)
+        safe = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(region)).strip("_")
+        path = args.output_dir / (f"{args.data}_{variable}_{safe}_{args.date1}_"
+                                  f"{args.date2}_{metric.replace(' ', '_')}.png")
+        fig.savefig(path, dpi=args.dpi, bbox_inches="tight")
+        print(f"Saved {path}")
+    plt.close(fig)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--input-dir", type=Path, default=Path("/sortref/calval/CLASS4_scores"))
@@ -150,6 +186,9 @@ def main():
                 warnings.warn(f"Unknown region {region}")
                 continue
             plot_region(data, region, variable, args)
+            plot_correlation(data, region, variable, args, "pearson correlation")
+            if args.acc:
+                plot_correlation(data, region, variable, args, "anomaly correlation")
 
 
 if __name__ == "__main__":
