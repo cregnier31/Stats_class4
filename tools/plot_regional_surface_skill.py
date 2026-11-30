@@ -14,7 +14,7 @@ import xarray as xr
 ALIASES = {"GLOENS": ("glo4-ens50", "GLOENS"),
            "GLONET": ("glonet", "GLONET"),
            "GLOW": ("glow", "GLOW"), "GLO12": ("GLO12",)}
-VARIABLES = {"profile_TS_DB": ("thetao", "so"),
+VARIABLES = {"profile_TS_DB": ("thetao",),
              "DRIFTER_filtr": ("uo", "vo"), "DRIFTER": ("uo", "vo")}
 UNITS = {"thetao": "deg C", "so": "PSU", "uo": "m/s", "vo": "m/s"}
 
