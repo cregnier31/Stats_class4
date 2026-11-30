@@ -153,6 +153,72 @@ def plot_correlation(data, region, variable, args, metric):
     plt.close(fig)
 
 
+def plot_combined(data, region, variable, args):
+    """RMSD, signed mean bias and ACC on a shared forecast-day axis."""
+    from matplotlib.lines import Line2D
+    fig, ax = plt.subplots(figsize=(15, 9))
+    right = ax.twinx()
+    colors = {"GLOENS": "tab:blue", "GLONET": "tab:green",
+              "GLOW": "tab:red", "GLO12": "tab:orange"}
+    handles = []
+    has_acc = False
+    maxlead = 0
+    for i, (system, ds) in enumerate(data.items()):
+        if region not in ds.regions.values:
+            continue
+        color = colors.get(system.upper(), f"C{i % 10}")
+        count = ds.n_obs.sel(regions=region)
+        count = count.where(count > 0)
+        sq = next((ds[k] for k in ("cumul_sq_diff", "cumul_squared_diff") if k in ds), None)
+        rmsd = np.sqrt(sq.sel(regions=region) / count) if sq is not None else ds.rmsd.sel(regions=region)
+        bias = ds.cumul_bias.sel(regions=region) / count if "cumul_bias" in ds else ds.bias.sel(regions=region)
+        x = np.arange(1, count.sizes["leadtime"] + 1)
+        maxlead = max(maxlead, len(x))
+        ax.plot(x, rmsd.transpose("leadtime"), "-o", color=color, lw=2, ms=4)
+        ax.plot(x, bias.transpose("leadtime"), ":s", color=color, lw=2, ms=4)
+        acc = skill(ds, "anomaly correlation")
+        if acc is not None:
+            acc = acc.sel(regions=region).transpose("leadtime")
+            if np.isfinite(acc.values).any():
+                right.plot(x, acc.values, "--^", color=color, lw=2, ms=4)
+                has_acc = True
+        handles.append(Line2D([0], [0], color=color, lw=3,
+                              label="GLONET3" if system.upper() == "GLOW" else system))
+    if not handles:
+        plt.close(fig)
+        return
+    ax.set_xlabel("Forecast lead time (days)", fontsize=20)
+    ax.set_ylabel(UNITS[variable], fontsize=20)
+    right.set_ylabel("Anomaly correlation", fontsize=20)
+    right.set_ylim(-1, 1)
+    ax.set_xlim(.5, maxlead + .5)
+    ax.xaxis.set_major_locator(MultipleLocator(1))
+    for a in (ax, right):
+        a.tick_params(axis="both", labelsize=17)
+    ax.grid(True, linestyle="--", alpha=.3)
+    ax.axhline(0, color="gray", linestyle="--")
+    stats = [Line2D([0], [0], color="black", marker="o", label="RMSD"),
+             Line2D([0], [0], color="black", ls=":", marker="s", label="Mean bias"),
+             Line2D([0], [0], color="black", ls="--", marker="^", label="ACC")]
+    fig.legend(handles=stats, title="Statistics", loc="lower left",
+               bbox_to_anchor=(.08, .015), ncol=3, fontsize=13)
+    fig.legend(handles=handles, title="Models", loc="lower right",
+               bbox_to_anchor=(.94, .015), ncol=len(handles), fontsize=13)
+    fig.suptitle(f"{args.data} {variable} - {region} - Forecast scores intercomparison\n"
+                 f"Date: {args.date1}_{args.date2}", fontsize=20)
+    if not has_acc:
+        ax.text(.5, .97, "ACC unavailable: no finite anomaly correlations",
+                transform=ax.transAxes, ha="center", va="top", fontsize=13)
+        warnings.warn(f"{region} {variable}: no finite ACC; plotting RMSD and bias only")
+    fig.subplots_adjust(bottom=.20, top=.88, left=.09, right=.90)
+    safe = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(region)).strip("_")
+    path = args.output_dir / (f"{args.data}_{variable}_{safe}_{args.date1}_"
+                              f"{args.date2}_rmsd_bias_acc.png")
+    fig.savefig(path, dpi=args.dpi, bbox_inches="tight")
+    plt.close(fig)
+    print(f"Saved {path}")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--input-dir", type=Path, default=Path("/sortref/calval/CLASS4_scores"))
@@ -188,6 +254,7 @@ def main():
                 warnings.warn(f"Unknown region {region}")
                 continue
             plot_region(data, region, variable, args)
+            plot_combined(data, region, variable, args)
             plot_correlation(data, region, variable, args, "pearson correlation")
             if args.acc:
                 plot_correlation(data, region, variable, args, "anomaly correlation")
