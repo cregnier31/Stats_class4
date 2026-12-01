@@ -50,7 +50,7 @@ def line(ax, da, region, label, color, style="-"):
     if da is None:
         return
     a = da.sel(regions=region).transpose("leadtime")
-    ax.plot(a.leadtime.values, a.values, style, color=color,
+    ax.plot(np.arange(1, a.sizes["leadtime"] + 1), a.values, style, color=color,
             marker="o", markersize=3, label=label)
 
 
@@ -109,6 +109,8 @@ def plot_region(data, region, variable, args):
         handles, labels = twin.get_legend_handles_labels()
         if handles:
             twin.legend(handles, labels, fontsize=8, loc="lower right", title="Pearson")
+    axes[-1].xaxis.set_major_locator(MultipleLocator(1))
+    axes[-1].set_xlim(.5, max(ds.sizes["leadtime"] for ds in data.values()) + .5)
     axes[-1].set_xlabel("Forecast lead time (days)")
     fig.suptitle(f"{args.data} | {variable} | {region} | {args.date1}-{args.date2}")
     safe = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(region)).strip("_")
@@ -140,6 +142,7 @@ def plot_correlation(data, region, variable, args, metric):
         ax.set_ylabel(metric.capitalize(), fontsize=17)
         ax.tick_params(axis="both", labelsize=15)
         ax.xaxis.set_major_locator(MultipleLocator(1))
+        ax.set_xlim(.5, max(ds.sizes["leadtime"] for ds in data.values()) + .5)
         ax.grid(True, linestyle="--", alpha=.3)
         ax.legend(loc="upper center", bbox_to_anchor=(.5, -.12), ncol=4,
                   fontsize=13, title="Models")
@@ -247,6 +250,7 @@ def plot_climatology_skill(data, region, variable, args):
         ax.set_ylabel("MSE skill score relative to climatology", fontsize=17)
         ax.tick_params(axis="both", labelsize=15)
         ax.xaxis.set_major_locator(MultipleLocator(1))
+        ax.set_xlim(.5, max(ds.sizes["leadtime"] for ds in data.values()) + .5)
         ax.grid(True, linestyle="--", alpha=.3)
         ax.legend(fontsize=13)
         ax.set_title(f"{args.data} {variable} - {region}\\n{args.date1}_{args.date2}", fontsize=17)
