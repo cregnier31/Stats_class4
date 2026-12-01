@@ -108,11 +108,15 @@ def _current_climatology(log, params, obs, varname, dateval):
     return result.reshape(-1, 1, 1)
 
 
-def _load_persistence(daterun, varname):
+def _load_persistence(daterun, varname, log):
     import s3fs
     fs = s3fs.S3FileSystem(anon=True, client_kwargs={
         "endpoint_url": "https://s3.waw3-1.cloudferro.com"})
-    date = pd.Timestamp(str(daterun)).strftime("%Y%m%d")
+    initialization = pd.Timestamp(str(daterun))
+    # GLO12 baseline is initialized on Wednesdays; never use a future field.
+    reference_date = initialization - pd.Timedelta(days=(initialization.weekday() - 2) % 7)
+    date = reference_date.strftime("%Y%m%d")
+    log.info("GLO12 persistence initialization %s for model initialization %s", date, daterun)
     path = f"oceanbench-bucket/public/baseline-forecasts/persistence/{date}.zarr"
     component = {"tos": "thetao", "u": "uo", "v": "vo"}.get(varname, varname)
     with xr.open_zarr(fs.get_mapper(path)) as ds:
@@ -407,7 +411,7 @@ def main(level=2):
                 global_input = selector.factory("GLOBAL_INPUT_DATA")
                 # Open zarr Model file
                 tick = tm.perf_counter()
-                persistence_field = _load_persistence(daterun, varname) if args.persistence else None
+                persistence_field = _load_persistence(daterun, varname, log) if args.persistence else None
                 ds = open_zarr(zarr_file)
                 timings['Zarr opening'] += tm.perf_counter() - tick
                 try:
@@ -962,7 +966,7 @@ def main(level=2):
                     ('regions', 'leadtime', 'persistence_product', 'persistence_metric'), scores)
                 output_ds['persistence_common_count'] = (('regions', 'leadtime'), counts)
                 output_ds['persistence_common_scores'].attrs.update(
-                    reference='GLO12 frozen first surface field; external baseline for GLOENS',
+                    reference='GLO12 frozen first surface field from latest Wednesday on or before model initialization; external baseline for GLOENS',
                     extension='Frozen field reused beyond archived day 10',
                     sample_selection='Common finite model, observation and persistence; SST QC=0, drifter QC=1')
                 output_ds.to_netcdf(outputname, mode='w')
