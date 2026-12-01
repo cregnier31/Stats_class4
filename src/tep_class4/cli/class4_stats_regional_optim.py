@@ -108,6 +108,36 @@ def _current_climatology(log, params, obs, varname, dateval):
     return result.reshape(-1, 1, 1)
 
 
+def _load_persistence(daterun, varname):
+    import s3fs
+    fs = s3fs.S3FileSystem(anon=True, client_kwargs={
+        "endpoint_url": "https://s3.waw3-1.cloudferro.com"})
+    date = pd.Timestamp(str(daterun)).strftime("%Y%m%d")
+    path = f"oceanbench-bucket/public/baseline-forecasts/persistence/{date}.zarr"
+    component = {"tos": "thetao", "u": "uo", "v": "vo"}.get(varname, varname)
+    with xr.open_zarr(fs.get_mapper(path)) as ds:
+        return (ds.longitude.values, ds.latitude.values,
+                ds[component].isel(time=0, depth=0).transpose("latitude", "longitude").values)
+
+
+def _collocate_persistence(log, params, obs, field_data, varname):
+    lon, lat, field = field_data
+    x, y = np.asarray(obs.lon).reshape(-1), np.asarray(obs.lat).reshape(-1)
+    # Match the longitude convention of the reference grid.
+    x = (x - lon.min()) % 360 + lon.min()
+    good = np.isfinite(x) & np.isfinite(y) & (y >= lat.min()) & (y <= lat.max())
+    result = np.full(obs.nb_obs, np.nan)
+    if good.any():
+        tree = interp_KDtree(log)
+        k = params['nb_points']
+        distances, indices = tree.tree_and_query(
+            lon, lat, x[good, None], y[good, None], k, weight_file='', save=False)
+        result[good] = Interpolator(log, dask=params['dask']).interp_2D(
+            tree.get_weight(distances), indices, field, k, varname, params,
+            depth=0, nblon=len(lon), nblat=len(lat), missing_value=np.nan)
+    return result
+
+
 def main(level=2):
     """
     Main TEP CLASS4 function
@@ -132,7 +162,10 @@ def main(level=2):
                         help='Concurrent forecast interpolation processes (default: 1)')
     parser.add_argument('--cache-size', type=int, default=4,
                         help='Maximum cached observation dates (0 disables caching)')
+    parser.add_argument("--persistence", action="store_true", help="Evaluate frozen GLO12 persistence for surface observations")
     args = parser.parse_args()
+    if args.persistence and (not args.zarr or args.data not in ("profile_TS_DB", "DRIFTER", "DRIFTER_filtr")):
+        parser.error("--persistence requires --zarr and surface observations")
     if args.cache_size < 0:
         parser.error('--cache-size must be >= 0')
     if args.workers < 1:
@@ -143,7 +176,7 @@ def main(level=2):
     # ==================================================================
     param_dict, log = Loader().factory('INPUT').load([arg for i, arg in enumerate(sys.argv[1:])
         if not arg.startswith(('--workers=', '--cache-size='))
-        and arg not in ('--workers', '--cache-size')
+        and arg not in ('--workers', '--cache-size', '--persistence')
         and not (i > 0 and sys.argv[i] in ('--workers', '--cache-size'))], level)
     log.debug('========================================================')
     log.debug('          Load input options and parameter file test       ')
@@ -304,6 +337,7 @@ def main(level=2):
             is_drifter = selected_var in ('DRIFTER', 'DRIFTER_filtr')
             current_samples = {} if is_drifter and dispersion_samples is not None else None
             sst_common = {} if selected_var == 'profile_TS_DB' and dispersion_samples is not None else None
+            persistence_common = {} if args.persistence else None
             if is_3D:
                 (tab_cumul_sq_diff,
                     tab_cumul_bias, tab_n_obs) = (
@@ -373,6 +407,7 @@ def main(level=2):
                 global_input = selector.factory("GLOBAL_INPUT_DATA")
                 # Open zarr Model file
                 tick = tm.perf_counter()
+                persistence_field = _load_persistence(daterun, varname) if args.persistence else None
                 ds = open_zarr(zarr_file)
                 timings['Zarr opening'] += tm.perf_counter() - tick
                 try:
@@ -594,6 +629,7 @@ def main(level=2):
                         if clim is not None and np.shape(clim) != np.shape(tab_results['observation']):
                             log.warning('Climatology shape does not match observations; skipping ACC')
                             clim = None
+                        pers = _collocate_persistence(log, param_dict, obs_data, persistence_field, varname) if persistence_field is not None else None
                         log.info('Computing regional statistics for lead %s', ind_time)
                         regional_started = tm.perf_counter()
                         # Loop over regions
@@ -666,6 +702,17 @@ def main(level=2):
                             regional_qc = obs_data.qc[region_mask]
                             #regional_qc = tab_results["qc"][region_mask]
                             tick = tm.perf_counter()
+                            if persistence_common is not None and is_2D:
+                                m = np.ma.filled(np.ma.asarray(regional_model, dtype=float), np.nan).reshape(-1)
+                                o = np.ma.filled(np.ma.asarray(regional_observation, dtype=float), np.nan).reshape(-1)
+                                p = pers[region_mask].reshape(-1)
+                                q = np.asarray(regional_qc).reshape(-1)
+                                good = (np.isfinite(m) & np.isfinite(o) & np.isfinite(p)
+                                        & (np.abs(m) <= 1.e30) & (np.abs(o) <= 1.e30)
+                                        & (np.abs(p) <= 1.e30) & (q == (1 if is_drifter else 0)))
+                                e, pe = m[good]-o[good], p[good]-o[good]
+                                if e.size:
+                                    persistence_common.setdefault((iregion, ind_time), np.zeros(5))[:] += [len(e), e.sum(), np.dot(e,e), pe.sum(), np.dot(pe,pe)]
                             # Collect matched samples by region, depth and leadtime.
                             # The final quantiles must use the full period distribution.
                             if dispersion_samples is not None and is_2D:
@@ -902,6 +949,22 @@ def main(level=2):
                 output_ds['surface_common_count'] = (('regions', 'leadtime'), counts)
                 output_ds['surface_common_scores'].attrs['sample_selection'] = (
                     'Common finite model, observation and collocated LEVITUS temperature; QC=0')
+                output_ds.to_netcdf(outputname, mode='w')
+            if persistence_common is not None:
+                scores = np.full((nregions, N, 2, 2), np.nan)
+                counts = np.zeros((nregions, N), dtype=np.int64)
+                for key, (n, b, se, pb, pse) in persistence_common.items():
+                    counts[key] = int(n)
+                    scores[key] = [[b/n, np.sqrt(se/n)], [pb/n, np.sqrt(pse/n)]]
+                output_ds = output_ds.assign_coords(
+                    persistence_product=['model', 'persistence'], persistence_metric=['bias', 'rmsd'])
+                output_ds['persistence_common_scores'] = (
+                    ('regions', 'leadtime', 'persistence_product', 'persistence_metric'), scores)
+                output_ds['persistence_common_count'] = (('regions', 'leadtime'), counts)
+                output_ds['persistence_common_scores'].attrs.update(
+                    reference='GLO12 frozen first surface field; external baseline for GLOENS',
+                    extension='Frozen field reused beyond archived day 10',
+                    sample_selection='Common finite model, observation and persistence; SST QC=0, drifter QC=1')
                 output_ds.to_netcdf(outputname, mode='w')
             timings['NetCDF writing'] += tm.perf_counter() - tick
     elapsed = tm.perf_counter() - started
