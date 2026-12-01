@@ -265,8 +265,7 @@ def plot_climatology_skill(data, region, variable, args):
 def plot_combined_climatology(data, region, variable, args):
     """Common-sample RMSD, mean bias and MSE skill on one figure."""
     from matplotlib.lines import Line2D
-    fig, ax = plt.subplots(figsize=(15, 9))
-    right = ax.twinx()
+    fig, (ax, bias_ax, right) = plt.subplots(3, 1, figsize=(15, 12), sharex=True)
     colors = {"GLOENS": "tab:blue", "GLO12": "tab:orange",
               "GLONET": "tab:green", "GLOW": "tab:red"}
     handles = []
@@ -293,43 +292,31 @@ def plot_combined_climatology(data, region, variable, args):
         maxlead = max(maxlead, int(np.max(x)))
         color = colors.get(system.upper(), f"C{i % 10}")
         ax.plot(x, rmsd.transpose("leadtime"), "-o", color=color, lw=2, ms=4)
-        ax.plot(x, bias.transpose("leadtime"), ":s", color=color, lw=2, ms=4)
+        bias_ax.plot(x, bias.transpose("leadtime"), ":s", color=color, lw=2, ms=4)
         right.plot(x, ss.transpose("leadtime"), "--^", color=color, lw=2, ms=4)
         handles.append(Line2D([0], [0], color=color, lw=3,
                               label="GLONET3" if system.upper() == "GLOW" else system))
     if not handles:
         plt.close(fig)
         return
-    ax.set_xlabel("Forecast lead time (days)", fontsize=20)
-    ax.set_ylabel(f"RMSD / mean bias ({UNITS[variable]})", fontsize=20)
-    right.set_ylabel("MSE skill score against climatology", fontsize=20)
-    ax.set_xlim(.5, maxlead + .5)
-    ax.xaxis.set_major_locator(MultipleLocator(1))
-    # Align zero on both axes without clipping negative skill values.
-    for a in (ax, right):
-        lo, hi = a.get_ylim()
-        a.set_ylim(min(lo, 0), max(hi, 0))
-        a.tick_params(axis="both", labelsize=17)
-    lo1, hi1 = ax.get_ylim()
-    lo2, hi2 = right.get_ylim()
-    f = max(.15, -lo1/(hi1-lo1), -lo2/(hi2-lo2))
-    f = min(f, .95)
-    for a in (ax, right):
-        lo, hi = a.get_ylim()
-        span = max(hi/(1-f), -lo/f)
-        a.set_ylim(-f*span, (1-f)*span)
-    ax.axhline(0, color="gray", ls="--", lw=1)
-    ax.grid(True, linestyle="--", alpha=.3)
-    stats = [Line2D([0], [0], color="black", marker="o", label="RMSD"),
-             Line2D([0], [0], color="black", ls=":", marker="s", label="Mean bias"),
-             Line2D([0], [0], color="black", ls="--", marker="^", label="MSE skill")]
-    fig.legend(handles=stats, title="Statistics", loc="lower left",
-               bbox_to_anchor=(.08, .015), ncol=3, fontsize=13)
-    fig.legend(handles=handles, title="Models", loc="lower right",
-               bbox_to_anchor=(.94, .015), ncol=len(handles), fontsize=13)
+    right.set_xlabel("Forecast lead time (days)", fontsize=20)
+    ax.set_ylabel(f"RMSD ({UNITS[variable]})", fontsize=18)
+    bias_ax.set_ylabel(f"Mean bias ({UNITS[variable]})", fontsize=18)
+    right.set_ylabel("Climatology skill score", fontsize=18)
+    right.set_xlim(.5, maxlead + .5)
+    right.xaxis.set_major_locator(MultipleLocator(1))
+    for panel, title in zip((ax, bias_ax, right), ("(a) RMSD", "(b) Mean bias", "(c) MSE skill against climatology")):
+        panel.set_title(title, loc="left", fontsize=17)
+        panel.tick_params(axis="both", labelsize=15)
+        panel.grid(True, linestyle="--", alpha=.3)
+    bias_ax.axhline(0, color="gray", ls="--", lw=1)
+    # Keep the skill axis focused on the data; show zero when in range.
+    right.axhline(0, color="gray", ls="--", lw=1, scaley=False)
+    fig.legend(handles=handles, loc="lower center",
+               bbox_to_anchor=(.5, .015), ncol=len(handles), fontsize=16)
     fig.suptitle(f"{args.data} {variable} - {region} - Common-sample forecast scores\n"
                  f"Date: {args.date1}_{args.date2}", fontsize=20)
-    fig.subplots_adjust(bottom=.20, top=.88, left=.09, right=.88)
+    fig.subplots_adjust(bottom=.11, top=.90, left=.12, right=.97, hspace=.30)
     safe = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(region)).strip("_")
     path = args.output_dir / (f"{args.data}_{variable}_{safe}_{args.date1}_"
                               f"{args.date2}_rmsd_bias_climatology_skill.png")
