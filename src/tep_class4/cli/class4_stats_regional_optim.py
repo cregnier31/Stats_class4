@@ -319,17 +319,6 @@ def main(level=2):
                                                       endpoint_url = endpoint_url,
                                                       gridtype = gridtype
                                                       )
-                else:
-                    import s3fs
-                    import re
-                    fs = s3fs.S3FileSystem(anon=True, client_kwargs={
-                        "endpoint_url": param_dict['url_cloud']})
-                    input_list_file, list_daterun = [], []
-                    for store in sorted(fs.ls(param_dict['bucket_name'])):
-                        match = re.search(r"/(\d{8})\.zarr$", store)
-                        if match and str(date1) <= match.group(1) <= str(date2):
-                            input_list_file.append(store)
-                            list_daterun.append(match.group(1))
             elif param_dict['cl_typemod'].lower() == 'pgs_ai':
                 bucket_name = param_dict['bucket_name']
                 endpoint_url = param_dict['url_cloud']
