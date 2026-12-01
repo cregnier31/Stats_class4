@@ -338,6 +338,72 @@ def plot_combined_climatology(data, region, variable, args):
     print(f"Saved {path}")
 
 
+def plot_persistence_comparison(data, region, variable, args):
+    """Separate matched-sample comparisons; never mix reference denominators."""
+    colors = {"GLOENS": "tab:blue", "GLO12": "tab:orange",
+              "GLONET": "tab:green", "GLOW": "tab:red"}
+    if not any("persistence_common_scores" in ds and system.upper() != "GLOENS"
+               for system, ds in data.items()):
+        return
+    fig, axes = plt.subplots(2, 2, figsize=(15, 10), sharex=True)
+    prefix = "surface" if args.data == "profile_TS_DB" else "current"
+    maxlead = 0
+    plotted = False
+    for col, (key, reference, title) in enumerate(
+            [(prefix, "climatology", "Climatology"),
+             ("persistence", "persistence", "GLO12 persistence")]):
+        ax, skill_ax = axes[:, col]
+        for i, (system, ds) in enumerate(data.items()):
+            if key == "persistence" and system.upper() in ("GLOENS", "GLO4-ENS50"):
+                continue
+            if region not in ds.regions.values or f"{key}_common_scores" not in ds:
+                continue
+            scores = ds[f"{key}_common_scores"].sel(regions=region, drop=True)
+            rmsd = scores.sel({f"{key}_product": "model", f"{key}_metric": "rmsd"}, drop=True)
+            ref = scores.sel({f"{key}_product": reference, f"{key}_metric": "rmsd"}, drop=True)
+            valid = np.isfinite(rmsd) & np.isfinite(ref)
+            if f"{key}_common_count" in ds:
+                valid = valid & (ds[f"{key}_common_count"].sel(regions=region, drop=True) > 0)
+            rmsd, ref = rmsd.where(valid), ref.where(valid)
+            ss = 1 - (rmsd / ref.where(ref > 0))**2
+            if not np.isfinite(ss.values).any():
+                continue
+            plotted = True
+            x = np.arange(1, rmsd.sizes["leadtime"] + 1)
+            maxlead = max(maxlead, len(x))
+            color = colors.get(system.upper(), f"C{i % 10}")
+            label = "GLONET3" if system.upper() == "GLOW" else system
+            ax.plot(x, rmsd.transpose("leadtime"), "-o", color=color, lw=2, ms=4, label=f"{label} forecast")
+            ax.plot(x, ref.transpose("leadtime"), "--", color=color, lw=2, label=f"{label} {title.lower()}")
+            skill_ax.plot(x, ss.transpose("leadtime"), "-o", color=color, lw=2, ms=4, label=label)
+        ax.set_title(f"RMSD against {title}", fontsize=16)
+        skill_ax.set_title(f"MSE skill against {title}", fontsize=16)
+        ax.set_ylabel(f"RMSD ({UNITS[variable]})", fontsize=15)
+        skill_ax.set_ylabel("MSE skill score", fontsize=15)
+        skill_ax.set_xlabel("Forecast lead time (days)", fontsize=15)
+        skill_ax.axhline(0, color="gray", ls="--", lw=1)
+        for panel in (ax, skill_ax):
+            panel.grid(True, ls="--", alpha=.3)
+            panel.tick_params(labelsize=12)
+            if panel.lines and panel.get_legend_handles_labels()[0]:
+                panel.legend(fontsize=10, loc="best")
+    if not plotted:
+        plt.close(fig)
+        return
+    for panel in axes.flat:
+        panel.set_xlim(.5, maxlead + .5)
+        panel.xaxis.set_major_locator(MultipleLocator(1))
+    fig.suptitle(f"{args.data} {variable} - {region} - {args.date1}_{args.date2}\n"
+                 "Separate common samples for each reference", fontsize=18)
+    fig.tight_layout(rect=(0, 0, 1, .93))
+    safe = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(region)).strip("_")
+    path = args.output_dir / (f"{args.data}_{variable}_{safe}_{args.date1}_"
+                              f"{args.date2}_rmsd_climatology_persistence_skill.png")
+    fig.savefig(path, dpi=args.dpi, bbox_inches="tight")
+    plt.close(fig)
+    print(f"Saved {path}")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--input-dir", type=Path, default=Path("/sortref/calval/CLASS4_scores"))
@@ -377,6 +443,7 @@ def main():
             if args.data.startswith("DRIFTER"):
                 plot_climatology_skill(data, region, variable, args)
             plot_combined_climatology(data, region, variable, args)
+            plot_persistence_comparison(data, region, variable, args)
             plot_correlation(data, region, variable, args, "pearson correlation")
             if args.acc:
                 plot_correlation(data, region, variable, args, "anomaly correlation")
