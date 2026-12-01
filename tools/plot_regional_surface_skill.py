@@ -272,17 +272,20 @@ def plot_combined_climatology(data, region, variable, args):
     handles = []
     maxlead = 0
     for i, (system, ds) in enumerate(data.items()):
-        if region not in ds.regions.values or "current_common_scores" not in ds:
+        prefix = "surface" if args.data == "profile_TS_DB" else "current"
+        if region not in ds.regions.values or f"{prefix}_common_scores" not in ds:
             continue
-        scores = ds.current_common_scores.sel(regions=region, drop=True)
+        scores = ds[f"{prefix}_common_scores"].sel(regions=region, drop=True)
+        if prefix == "surface":
+            scores = scores.rename(surface_product="current_product", surface_metric="current_metric")
         model = scores.sel(current_product="model", drop=True)
         rmsd = model.sel(current_metric="rmsd", drop=True)
         bias = model.sel(current_metric="bias", drop=True)
         clim = scores.sel(current_product="climatology", current_metric="rmsd", drop=True)
         ss = (1 - (rmsd / clim.where(clim > 0))**2).where(
             np.isfinite(rmsd) & np.isfinite(clim))
-        if "current_common_count" in ds:
-            valid = ds.current_common_count.sel(regions=region) > 0
+        if f"{prefix}_common_count" in ds:
+            valid = ds[f"{prefix}_common_count"].sel(regions=region) > 0
             rmsd, bias, ss = (a.where(valid) for a in (rmsd, bias, ss))
         if not np.isfinite(ss.values).any():
             continue
@@ -298,7 +301,7 @@ def plot_combined_climatology(data, region, variable, args):
         plt.close(fig)
         return
     ax.set_xlabel("Forecast lead time (days)", fontsize=20)
-    ax.set_ylabel("RMSD / mean bias (m/s)", fontsize=20)
+    ax.set_ylabel(f"RMSD / mean bias ({UNITS[variable]})", fontsize=20)
     right.set_ylabel("MSE skill score against climatology", fontsize=20)
     ax.set_xlim(.5, maxlead + .5)
     ax.xaxis.set_major_locator(MultipleLocator(1))
@@ -373,7 +376,7 @@ def main():
             plot_combined(data, region, variable, args)
             if args.data.startswith("DRIFTER"):
                 plot_climatology_skill(data, region, variable, args)
-                plot_combined_climatology(data, region, variable, args)
+            plot_combined_climatology(data, region, variable, args)
             plot_correlation(data, region, variable, args, "pearson correlation")
             if args.acc:
                 plot_correlation(data, region, variable, args, "anomaly correlation")
