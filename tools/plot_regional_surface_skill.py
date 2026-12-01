@@ -237,7 +237,7 @@ def plot_climatology_skill(data, region, variable, args):
         ss = ss.transpose("leadtime")
         if not np.isfinite(ss.values).any():
             continue
-        ax.plot(ss.leadtime.values + 1, ss.values, "-o", lw=2,
+        ax.plot(np.arange(1, ss.sizes["leadtime"] + 1), ss.values, "-o", lw=2,
                 color=colors.get(system.upper()),
                 label="GLONET3" if system.upper() == "GLOW" else system)
         plotted = True
@@ -282,7 +282,7 @@ def plot_combined_climatology(data, region, variable, args):
             rmsd, bias, ss = (a.where(valid) for a in (rmsd, bias, ss))
         if not np.isfinite(ss.values).any():
             continue
-        x = rmsd.leadtime.values + 1
+        x = np.arange(1, rmsd.sizes["leadtime"] + 1)
         maxlead = max(maxlead, int(np.max(x)))
         color = colors.get(system.upper(), f"C{i % 10}")
         ax.plot(x, rmsd.transpose("leadtime"), "-o", color=color, lw=2, ms=4)
