@@ -265,7 +265,7 @@ def plot_climatology_skill(data, region, variable, args):
 def plot_combined_climatology(data, region, variable, args):
     """Common-sample RMSD, mean bias and MSE skill on one figure."""
     from matplotlib.lines import Line2D
-    fig, (ax, bias_ax, right) = plt.subplots(3, 1, figsize=(15, 12), sharex=True)
+    fig, (ax, right, bias_ax) = plt.subplots(3, 1, figsize=(15, 12), sharex=True)
     colors = {"GLOENS": "tab:blue", "GLO12": "tab:orange",
               "GLONET": "tab:green", "GLOW": "tab:red"}
     handles = []
@@ -285,34 +285,46 @@ def plot_combined_climatology(data, region, variable, args):
             np.isfinite(rmsd) & np.isfinite(clim))
         if f"{prefix}_common_count" in ds:
             valid = ds[f"{prefix}_common_count"].sel(regions=region) > 0
-            rmsd, bias, ss = (a.where(valid) for a in (rmsd, bias, ss))
+            rmsd, bias, clim, ss = (a.where(valid) for a in (rmsd, bias, clim, ss))
         if not np.isfinite(ss.values).any():
             continue
         x = np.arange(1, rmsd.sizes["leadtime"] + 1)
         maxlead = max(maxlead, int(np.max(x)))
         color = colors.get(system.upper(), f"C{i % 10}")
         ax.plot(x, rmsd.transpose("leadtime"), "-o", color=color, lw=2, ms=4)
+        ax.plot(x, clim.transpose("leadtime"), "--", color=color, lw=2, alpha=.85)
         bias_ax.plot(x, bias.transpose("leadtime"), ":s", color=color, lw=2, ms=4)
         right.plot(x, ss.transpose("leadtime"), "--^", color=color, lw=2, ms=4)
+        # Mark the first observed non-positive skill, interpolating only adjacent valid days.
+        values = ss.transpose("leadtime").values
+        hits = np.flatnonzero(np.isfinite(values) & (values <= 0))
+        if hits.size:
+            k = hits[0]
+            horizon = float(x[k])
+            if k > 0 and np.isfinite(values[k-1]) and values[k-1] > 0:
+                horizon = x[k-1] + values[k-1] / (values[k-1] - values[k])
+            for panel in (ax, right, bias_ax):
+                panel.axvline(horizon, color=color, ls=":", lw=1.5, alpha=.7)
         handles.append(Line2D([0], [0], color=color, lw=3,
                               label="GLONET3" if system.upper() == "GLOW" else system))
     if not handles:
         plt.close(fig)
         return
-    right.set_xlabel("Forecast lead time (days)", fontsize=20)
+    bias_ax.set_xlabel("Forecast lead time (days)", fontsize=20)
     ax.set_ylabel(f"RMSD ({UNITS[variable]})", fontsize=18)
     bias_ax.set_ylabel(f"Mean bias ({UNITS[variable]})", fontsize=18)
     right.set_ylabel("Climatology skill score", fontsize=18)
     right.set_xlim(.5, maxlead + .5)
     right.xaxis.set_major_locator(MultipleLocator(1))
-    for panel, title in zip((ax, bias_ax, right), ("(a) RMSD", "(b) Mean bias", "(c) MSE skill against climatology")):
+    for panel, title in zip((ax, right, bias_ax), ("(a) Forecast and climatology RMSD", "(b) MSE skill against climatology", "(c) Mean bias")):
         panel.set_title(title, loc="left", fontsize=17)
         panel.tick_params(axis="both", labelsize=15)
         panel.grid(True, linestyle="--", alpha=.3)
     bias_ax.axhline(0, color="gray", ls="--", lw=1)
-    # Keep the skill axis focused on the data; show zero when in range.
-    if right.get_ylim()[0] <= 0 <= right.get_ylim()[1]:
-        right.axhline(0, color="gray", ls="--", lw=1)
+    right.axhline(0, color="gray", ls="--", lw=1)
+    ax.legend(handles=[Line2D([0], [0], color="black", marker="o", label="Forecast RMSD"),
+                       Line2D([0], [0], color="black", ls="--", label="Climatology RMSD")],
+              loc="best", fontsize=13, ncol=2)
     fig.legend(handles=handles, loc="lower center",
                bbox_to_anchor=(.5, .015), ncol=len(handles), fontsize=16)
     fig.suptitle(f"{args.data} {variable} - {region} - Common-sample forecast scores\n"
