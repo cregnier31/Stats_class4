@@ -303,6 +303,7 @@ def main(level=2):
             anomaly_sums = {} if dispersion_samples is not None else None
             is_drifter = selected_var in ('DRIFTER', 'DRIFTER_filtr')
             current_samples = {} if is_drifter and dispersion_samples is not None else None
+            sst_common = {} if selected_var == 'profile_TS_DB' and dispersion_samples is not None else None
             if is_3D:
                 (tab_cumul_sq_diff,
                     tab_cumul_bias, tab_n_obs) = (
@@ -689,6 +690,9 @@ def main(level=2):
                                     if m.size:
                                         if current_samples is not None:
                                             current_samples.setdefault(key, []).append(np.column_stack((m, o, c)))
+                                        if sst_common is not None:
+                                            e, ce = m-o, c-o
+                                            sst_common.setdefault(key, np.zeros(5))[:] += [len(e), e.sum(), np.dot(e, e), ce.sum(), np.dot(ce, ce)]
                                         pa, ra = m-c, o-c
                                         anomaly_sums.setdefault(key, np.zeros(4))[:] += [
                                             len(pa), np.dot(pa, ra), np.dot(pa, pa), np.dot(ra, ra)]
@@ -884,6 +888,20 @@ def main(level=2):
                 output_ds['current_common_count'] = (('regions', 'leadtime'), counts)
                 output_ds['current_common_scores'].attrs['sample_selection'] = (
                     'Common finite model, observation and climatology values; drifter QC=1; signed error quantiles')
+                output_ds.to_netcdf(outputname, mode='w')
+            if sst_common is not None:
+                scores = np.full((nregions, N, 2, 2), np.nan)
+                counts = np.zeros((nregions, N), dtype=np.int64)
+                for key, (n, b, se, cb, cse) in sst_common.items():
+                    counts[key] = int(n)
+                    scores[key] = [[b/n, np.sqrt(se/n)], [cb/n, np.sqrt(cse/n)]]
+                output_ds = output_ds.assign_coords(
+                    surface_product=['model', 'climatology'], surface_metric=['bias', 'rmsd'])
+                output_ds['surface_common_scores'] = (
+                    ('regions', 'leadtime', 'surface_product', 'surface_metric'), scores)
+                output_ds['surface_common_count'] = (('regions', 'leadtime'), counts)
+                output_ds['surface_common_scores'].attrs['sample_selection'] = (
+                    'Common finite model, observation and collocated LEVITUS temperature; QC=0')
                 output_ds.to_netcdf(outputname, mode='w')
             timings['NetCDF writing'] += tm.perf_counter() - tick
     elapsed = tm.perf_counter() - started
