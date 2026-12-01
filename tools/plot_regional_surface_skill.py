@@ -311,7 +311,8 @@ def plot_combined_climatology(data, region, variable, args):
         panel.grid(True, linestyle="--", alpha=.3)
     bias_ax.axhline(0, color="gray", ls="--", lw=1)
     # Keep the skill axis focused on the data; show zero when in range.
-    right.axhline(0, color="gray", ls="--", lw=1, scaley=False)
+    if right.get_ylim()[0] <= 0 <= right.get_ylim()[1]:
+        right.axhline(0, color="gray", ls="--", lw=1)
     fig.legend(handles=handles, loc="lower center",
                bbox_to_anchor=(.5, .015), ncol=len(handles), fontsize=16)
     fig.suptitle(f"{args.data} {variable} - {region} - Common-sample forecast scores\n"
