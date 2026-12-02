@@ -383,8 +383,6 @@ def plot_persistence_comparison(data, region, variable, args):
                 skill_ax.plot(x, ss.transpose("leadtime"), "-o", color=color, lw=2, ms=4)
             else:
                 ax.plot(x, ref.transpose("leadtime"), "--", color=color, lw=2)
-                # Show the matched forecast RMSD too when it differs from the climatology sample.
-                ax.plot(x, rmsd.transpose("leadtime"), "-.", color=color, lw=1.3, alpha=.7)
                 skill_ax.plot(x, ss.transpose("leadtime"), "--o", color=color, lw=2, ms=4)
         if plotted:
             handles.append(Line2D([0], [0], color=color, lw=3, label=label))
@@ -407,10 +405,9 @@ def plot_persistence_comparison(data, region, variable, args):
     bias_ax.axhline(0, color="gray", ls="--", lw=1)
     skill_ax.axhline(0, color="gray", ls=":", lw=1)
     ax.legend(handles=[
-        Line2D([0], [0], color="black", marker="o", label="Forecast (clim. sample)"),
+        Line2D([0], [0], color="black", marker="o", label="Forecast"),
         Line2D([0], [0], color="black", ls=":", label="Climatology"),
-        Line2D([0], [0], color="black", ls="--", label="Persistence"),
-        Line2D([0], [0], color="black", ls="-.", label="Forecast (pers. sample)")],
+        Line2D([0], [0], color="black", ls="--", label="Persistence")],
         loc="best", fontsize=12, ncol=2)
     skill_ax.legend(handles=[
         Line2D([0], [0], color="black", ls="-", label="Against climatology"),
