@@ -347,7 +347,7 @@ def plot_persistence_comparison(data, region, variable, args):
                for system, ds in data.items()):
         return
     fig = plt.figure(figsize=(18, 13))
-    gs = fig.add_gridspec(3, 1, height_ratios=[1, 1, .65])
+    gs = fig.add_gridspec(3, 1, height_ratios=[1, 1, .80])
     ax = fig.add_subplot(gs[0])
     bias_ax = fig.add_subplot(gs[1], sharex=ax)
     table_ax = fig.add_subplot(gs[2])
@@ -432,7 +432,7 @@ def plot_persistence_comparison(data, region, variable, args):
     table_ax.set_title("(c) RMSD reduction (%)", loc="left", fontsize=22, pad=8)
     widths = [.15] + [.85/9]*9
     tab = table_ax.table(cellText=rows, colLabels=["System"] + [f"D{d}" for d in days]*3,
-                         colWidths=widths, cellLoc="center", bbox=[0, .15, 1, .64])
+                         colWidths=widths, cellLoc="center", bbox=[0, .14, 1, .69])
     tab.auto_set_font_size(False)
     tab.set_fontsize(19)
     for k, (label, row) in enumerate(summary.items(), 1):
@@ -444,7 +444,7 @@ def plot_persistence_comparison(data, region, variable, args):
     for k in range(10):
         tab[0, k].get_text().set_weight("bold")
     for g, label in enumerate(("vs GLO12", "vs climatology", "vs GLO12 persistence")):
-        table_ax.text(.15 + (g+.5)*.85/3, .85, label, ha="center", va="center",
+        table_ax.text(.15 + (g+.5)*.85/3, .90, label, ha="center", va="center",
                       fontsize=19, fontweight="bold", transform=table_ax.transAxes)
     table_ax.text(0, .04, r"$\bf{Positive\ =\ improvement}$; — = reference or unavailable",
                   fontsize=16, transform=table_ax.transAxes)
