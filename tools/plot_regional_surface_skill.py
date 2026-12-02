@@ -346,7 +346,7 @@ def plot_persistence_comparison(data, region, variable, args):
     if not any(system.upper() == "GLO12" and "persistence_common_scores" in ds
                for system, ds in data.items()):
         return
-    fig = plt.figure(figsize=(16, 12))
+    fig = plt.figure(figsize=(18, 13))
     gs = fig.add_gridspec(3, 1, height_ratios=[1, 1, .65])
     ax = fig.add_subplot(gs[0])
     bias_ax = fig.add_subplot(gs[1], sharex=ax)
@@ -429,12 +429,12 @@ def plot_persistence_comparison(data, region, variable, args):
               if label.upper() in ("GLO12", "GLONET", "GLONET3") else np.nan for d in days]
         values.append(v)
         rows.append([label] + [f"{x:+.1f}" if np.isfinite(x) else "—" for x in v])
-    table_ax.set_title("(c) RMSD reduction (%)", loc="left", fontsize=17, pad=8)
+    table_ax.set_title("(c) RMSD reduction (%)", loc="left", fontsize=22, pad=8)
     widths = [.15] + [.85/9]*9
     tab = table_ax.table(cellText=rows, colLabels=["System"] + [f"D{d}" for d in days]*3,
                          colWidths=widths, cellLoc="center", bbox=[0, .15, 1, .64])
     tab.auto_set_font_size(False)
-    tab.set_fontsize(13)
+    tab.set_fontsize(19)
     for k, (label, row) in enumerate(summary.items(), 1):
         tab[k, 0].get_text().set_color(row["color"])
         tab[k, 0].get_text().set_weight("bold")
@@ -445,11 +445,11 @@ def plot_persistence_comparison(data, region, variable, args):
         tab[0, k].get_text().set_weight("bold")
     for g, label in enumerate(("vs GLO12", "vs climatology", "vs GLO12 persistence")):
         table_ax.text(.15 + (g+.5)*.85/3, .85, label, ha="center", va="center",
-                      fontsize=14, fontweight="bold", transform=table_ax.transAxes)
-    table_ax.text(0, .04, "Positive = improvement; — = reference or unavailable. Cross-system comparisons may use different observation samples.",
-                  fontsize=11, transform=table_ax.transAxes)
+                      fontsize=19, fontweight="bold", transform=table_ax.transAxes)
+    table_ax.text(0, .04, r"$\bf{Positive\ =\ improvement}$; — = reference or unavailable",
+                  fontsize=16, transform=table_ax.transAxes)
     fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(.5, .015),
-               ncol=len(handles), fontsize=16)
+               ncol=len(handles), fontsize=22)
     fig.suptitle(f"{args.data} {variable} - {region} - {args.date1}_{args.date2}", fontsize=18)
     fig.subplots_adjust(bottom=.08, top=.93, left=.10, right=.97, hspace=.40)
     safe = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(region)).strip("_")
