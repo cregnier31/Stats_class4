@@ -339,63 +339,88 @@ def plot_combined_climatology(data, region, variable, args):
 
 
 def plot_persistence_comparison(data, region, variable, args):
-    """Separate matched-sample comparisons; never mix reference denominators."""
+    """Three panels with reference-specific matched samples."""
+    from matplotlib.lines import Line2D
     colors = {"GLOENS": "tab:blue", "GLO12": "tab:orange",
               "GLONET": "tab:green", "GLOW": "tab:red"}
-    if not any("persistence_common_scores" in ds and system.upper() != "GLOENS"
+    if not any("persistence_common_scores" in ds and system.upper() not in ("GLOENS", "GLO4-ENS50")
                for system, ds in data.items()):
         return
-    fig, axes = plt.subplots(2, 2, figsize=(15, 10), sharex=True)
+    fig, (ax, bias_ax, skill_ax) = plt.subplots(3, 1, figsize=(15, 12), sharex=True)
     prefix = "surface" if args.data == "profile_TS_DB" else "current"
     maxlead = 0
-    plotted = False
-    for col, (key, reference, title) in enumerate(
-            [(prefix, "climatology", "Climatology"),
-             ("persistence", "persistence", "GLO12 persistence")]):
-        ax, skill_ax = axes[:, col]
-        for i, (system, ds) in enumerate(data.items()):
+    handles = []
+    for i, (system, ds) in enumerate(data.items()):
+        if region not in ds.regions.values:
+            continue
+        color = colors.get(system.upper(), f"C{i % 10}")
+        label = "GLONET3" if system.upper() == "GLOW" else system
+        plotted = False
+        for key, reference in ((prefix, "climatology"), ("persistence", "persistence")):
             if key == "persistence" and system.upper() in ("GLOENS", "GLO4-ENS50"):
                 continue
-            if region not in ds.regions.values or f"{key}_common_scores" not in ds:
+            if f"{key}_common_scores" not in ds:
                 continue
             scores = ds[f"{key}_common_scores"].sel(regions=region, drop=True)
-            rmsd = scores.sel({f"{key}_product": "model", f"{key}_metric": "rmsd"}, drop=True)
+            model = scores.sel({f"{key}_product": "model"}, drop=True)
+            rmsd = model.sel({f"{key}_metric": "rmsd"}, drop=True)
+            bias = model.sel({f"{key}_metric": "bias"}, drop=True)
             ref = scores.sel({f"{key}_product": reference, f"{key}_metric": "rmsd"}, drop=True)
             valid = np.isfinite(rmsd) & np.isfinite(ref)
             if f"{key}_common_count" in ds:
                 valid = valid & (ds[f"{key}_common_count"].sel(regions=region, drop=True) > 0)
-            rmsd, ref = rmsd.where(valid), ref.where(valid)
+            rmsd, ref, bias = rmsd.where(valid), ref.where(valid), bias.where(valid)
             ss = 1 - (rmsd / ref.where(ref > 0))**2
             if not np.isfinite(ss.values).any():
                 continue
             plotted = True
             x = np.arange(1, rmsd.sizes["leadtime"] + 1)
             maxlead = max(maxlead, len(x))
-            color = colors.get(system.upper(), f"C{i % 10}")
-            label = "GLONET3" if system.upper() == "GLOW" else system
-            ax.plot(x, rmsd.transpose("leadtime"), "-o", color=color, lw=2, ms=4, label=f"{label} forecast")
-            ax.plot(x, ref.transpose("leadtime"), "--", color=color, lw=2, label=f"{label} {title.lower()}")
-            skill_ax.plot(x, ss.transpose("leadtime"), "-o", color=color, lw=2, ms=4, label=label)
-        ax.set_title(f"RMSD against {title}", fontsize=16)
-        skill_ax.set_title(f"MSE skill against {title}", fontsize=16)
-        ax.set_ylabel(f"RMSD ({UNITS[variable]})", fontsize=15)
-        skill_ax.set_ylabel("MSE skill score", fontsize=15)
-        skill_ax.set_xlabel("Forecast lead time (days)", fontsize=15)
-        skill_ax.axhline(0, color="gray", ls="--", lw=1)
-        for panel in (ax, skill_ax):
-            panel.grid(True, ls="--", alpha=.3)
-            panel.tick_params(labelsize=12)
-            if panel.lines and panel.get_legend_handles_labels()[0]:
-                panel.legend(fontsize=10, loc="best")
-    if not plotted:
+            if key == prefix:
+                ax.plot(x, rmsd.transpose("leadtime"), "-o", color=color, lw=2, ms=4)
+                ax.plot(x, ref.transpose("leadtime"), ":", color=color, lw=2)
+                bias_ax.plot(x, bias.transpose("leadtime"), "-o", color=color, lw=2, ms=4)
+                skill_ax.plot(x, ss.transpose("leadtime"), "-o", color=color, lw=2, ms=4)
+            else:
+                ax.plot(x, ref.transpose("leadtime"), "--", color=color, lw=2)
+                # Show the matched forecast RMSD too when it differs from the climatology sample.
+                ax.plot(x, rmsd.transpose("leadtime"), "-.", color=color, lw=1.3, alpha=.7)
+                skill_ax.plot(x, ss.transpose("leadtime"), "--o", color=color, lw=2, ms=4)
+        if plotted:
+            handles.append(Line2D([0], [0], color=color, lw=3, label=label))
+    if not handles:
         plt.close(fig)
         return
-    for panel in axes.flat:
+    ax.set_ylabel(f"RMSD ({UNITS[variable]})", fontsize=18)
+    bias_ax.set_ylabel(f"Mean difference ({UNITS[variable]})", fontsize=18)
+    skill_ax.set_ylabel("MSE skill score", fontsize=18)
+    skill_ax.set_xlabel("Forecast lead time (days)", fontsize=20)
+    for panel, title in zip((ax, bias_ax, skill_ax),
+                            ("(a) Forecast, climatology and persistence RMSD",
+                             "(b) Mean difference (forecast minus observation)",
+                             "(c) MSE skill against climatology and persistence")):
+        panel.set_title(title, loc="left", fontsize=17)
         panel.set_xlim(.5, maxlead + .5)
         panel.xaxis.set_major_locator(MultipleLocator(1))
+        panel.tick_params(labelsize=15)
+        panel.grid(True, ls="--", alpha=.3)
+    bias_ax.axhline(0, color="gray", ls="--", lw=1)
+    skill_ax.axhline(0, color="gray", ls=":", lw=1)
+    ax.legend(handles=[
+        Line2D([0], [0], color="black", marker="o", label="Forecast (clim. sample)"),
+        Line2D([0], [0], color="black", ls=":", label="Climatology"),
+        Line2D([0], [0], color="black", ls="--", label="Persistence"),
+        Line2D([0], [0], color="black", ls="-.", label="Forecast (pers. sample)")],
+        loc="best", fontsize=12, ncol=2)
+    skill_ax.legend(handles=[
+        Line2D([0], [0], color="black", ls="-", label="Against climatology"),
+        Line2D([0], [0], color="black", ls="--", label="Against persistence")],
+        loc="best", fontsize=13)
+    fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(.5, .015),
+               ncol=len(handles), fontsize=16)
     fig.suptitle(f"{args.data} {variable} - {region} - {args.date1}_{args.date2}\n"
-                 "Separate common samples for each reference", fontsize=18)
-    fig.tight_layout(rect=(0, 0, 1, .93))
+                 "Reference-specific common samples; bias on climatology sample", fontsize=18)
+    fig.subplots_adjust(bottom=.11, top=.90, left=.12, right=.97, hspace=.30)
     safe = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(region)).strip("_")
     path = args.output_dir / (f"{args.data}_{variable}_{safe}_{args.date1}_"
                               f"{args.date2}_rmsd_climatology_persistence_skill.png")
