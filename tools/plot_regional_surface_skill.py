@@ -339,27 +339,32 @@ def plot_combined_climatology(data, region, variable, args):
 
 
 def plot_persistence_comparison(data, region, variable, args):
-    """Three panels with reference-specific matched samples."""
+    """Two plots and RMSD reductions relative to GLO12 and reference fields."""
     from matplotlib.lines import Line2D
     colors = {"GLOENS": "tab:blue", "GLO12": "tab:orange",
               "GLONET": "tab:green", "GLOW": "tab:red"}
-    if not any("persistence_common_scores" in ds and system.upper() not in ("GLOENS", "GLO4-ENS50")
+    if not any(system.upper() == "GLO12" and "persistence_common_scores" in ds
                for system, ds in data.items()):
         return
-    fig, (ax, bias_ax, skill_ax) = plt.subplots(3, 1, figsize=(15, 15), sharex=True)
+    fig = plt.figure(figsize=(16, 12))
+    gs = fig.add_gridspec(3, 1, height_ratios=[1, 1, .65])
+    ax = fig.add_subplot(gs[0])
+    bias_ax = fig.add_subplot(gs[1], sharex=ax)
+    table_ax = fig.add_subplot(gs[2])
+    table_ax.axis("off")
     prefix = "surface" if args.data == "profile_TS_DB" else "current"
     maxlead = 0
     handles = []
     summary = {}
-    summary_day = 9
+    persistence = np.array([])
+    persistence_model = np.array([])
     for i, (system, ds) in enumerate(data.items()):
         if region not in ds.regions.values:
             continue
         color = colors.get(system.upper(), f"C{i % 10}")
         label = "GLONET3" if system.upper() == "GLOW" else system
-        plotted = False
         for key, reference in ((prefix, "climatology"), ("persistence", "persistence")):
-            if key == "persistence" and system.upper() in ("GLOENS", "GLO4-ENS50"):
+            if key == "persistence" and system.upper() != "GLO12":
                 continue
             if f"{key}_common_scores" not in ds:
                 continue
@@ -372,78 +377,81 @@ def plot_persistence_comparison(data, region, variable, args):
             if f"{key}_common_count" in ds:
                 valid = valid & (ds[f"{key}_common_count"].sel(regions=region, drop=True) > 0)
             rmsd, ref, bias = rmsd.where(valid), ref.where(valid), bias.where(valid)
-            ss = 1 - (rmsd / ref.where(ref > 0))**2
-            if not np.isfinite(ss.values).any():
+            if not np.isfinite(rmsd.values).any():
                 continue
-            plotted = True
             x = np.arange(1, rmsd.sizes["leadtime"] + 1)
             maxlead = max(maxlead, len(x))
-            if len(x) >= summary_day:
-                row = summary.setdefault(label, {"color": color})
-                row[reference] = float(ss.isel(leadtime=summary_day-1))
-                if key == prefix:
-                    row["rmsd"] = float(rmsd.isel(leadtime=summary_day-1))
             if key == prefix:
+                summary[label] = {"color": color, "rmsd": rmsd.transpose("leadtime").values,
+                                  "climatology": ref.transpose("leadtime").values}
                 ax.plot(x, rmsd.transpose("leadtime"), "-o", color=color, lw=2, ms=4)
                 ax.plot(x, ref.transpose("leadtime"), ":", color=color, lw=2)
                 bias_ax.plot(x, bias.transpose("leadtime"), "-o", color=color, lw=2, ms=4)
-                skill_ax.plot(x, ss.transpose("leadtime"), "-o", color=color, lw=2, ms=4)
+                handles.append(Line2D([0], [0], color=color, lw=3, label=label))
             else:
-                ax.plot(x, ref.transpose("leadtime"), "--", color=color, lw=2)
-                skill_ax.plot(x, ss.transpose("leadtime"), "--o", color=color, lw=2, ms=4)
-        if plotted:
-            handles.append(Line2D([0], [0], color=color, lw=3, label=label))
+                persistence = ref.transpose("leadtime").values
+                persistence_model = rmsd.transpose("leadtime").values
+                ax.plot(x, persistence, "--", color=color, lw=2)
     if not handles:
         plt.close(fig)
         return
     ax.set_ylabel(f"RMSD ({UNITS[variable]})", fontsize=18)
     bias_ax.set_ylabel(f"Mean difference ({UNITS[variable]})", fontsize=18)
-    skill_ax.set_ylabel("MSE skill score", fontsize=18)
-    skill_ax.set_xlabel("Forecast lead time (days)", fontsize=20)
-    for panel, title in zip((ax, bias_ax, skill_ax),
-                            ("(a) Forecast, climatology and persistence RMSD",
-                             "(b) Mean difference (forecast minus observation)",
-                             "(c) MSE skill against climatology and persistence")):
+    bias_ax.set_xlabel("Forecast lead time (days)", fontsize=18)
+    for panel, title in zip((ax, bias_ax),
+                            ("(a) Forecast, climatology and GLO12 persistence RMSD",
+                             "(b) Mean difference (forecast minus observation)")):
         panel.set_title(title, loc="left", fontsize=17)
         panel.set_xlim(.5, maxlead + .5)
         panel.xaxis.set_major_locator(MultipleLocator(1))
-        panel.tick_params(labelsize=15)
+        panel.tick_params(labelsize=14)
         panel.grid(True, ls="--", alpha=.3)
+    ax.tick_params(labelbottom=False)
     bias_ax.axhline(0, color="gray", ls="--", lw=1)
-    skill_ax.axhline(0, color="gray", ls=":", lw=1)
     ax.legend(handles=[
         Line2D([0], [0], color="black", marker="o", label="Forecast"),
         Line2D([0], [0], color="black", ls=":", label="Climatology"),
-        Line2D([0], [0], color="black", ls="--", label="Persistence")],
-        loc="best", fontsize=12, ncol=2)
-    skill_ax.legend(handles=[
-        Line2D([0], [0], color="black", ls="-", label="Against climatology"),
-        Line2D([0], [0], color="black", ls="--", label="Against persistence")],
-        loc="best", fontsize=13)
-    baseline = summary.get("GLO12", {}).get("rmsd", np.nan)
-    def fmt(value):
-        return f"{100*value:+.1f}%" if np.isfinite(value) else "—"
-    if summary:
-        rows = []
-        for label, row in summary.items():
-            reduction = 1 - row.get("rmsd", np.nan)/baseline if np.isfinite(baseline) and baseline > 0 else np.nan
-            rows.append([label, "Reference" if label == "GLO12" and np.isfinite(baseline) else fmt(reduction),
-                         fmt(row.get("climatology", np.nan)), fmt(row.get("persistence", np.nan))])
-        tab = skill_ax.table(cellText=rows,
-            colLabels=[f"Day {summary_day}", "RMSD reduction\\nvs GLO12", "MSE reduction\\nvs climatology", "MSE reduction\\nvs persistence"],
-            cellLoc="center", bbox=[.01, -.88, .98, .57])
-        tab.auto_set_font_size(False)
-        tab.set_fontsize(12)
-        for k, (label, row) in enumerate(summary.items(), 1):
-            tab[k, 0].get_text().set_color(row["color"])
-            tab[k, 0].get_text().set_weight("bold")
-        for k in range(4):
-            tab[0, k].get_text().set_weight("bold")
+        Line2D([0], [0], color=colors["GLO12"], ls="--", label="GLO12 persistence")],
+        loc="best", fontsize=12)
+    days = (1, 3, 9)
+    baseline = summary.get("GLO12", {}).get("rmsd", [])
+    def at(values, day):
+        return float(values[day-1]) if len(values) >= day else np.nan
+    def reduction(model, ref, day):
+        m, r = at(model, day), at(ref, day)
+        return 100*(1-m/r) if np.isfinite(m) and np.isfinite(r) and r > 0 else np.nan
+    rows, values = [], []
+    for label, row in summary.items():
+        m = row["rmsd"]
+        v = [reduction(m, baseline, d) if label != "GLO12" else np.nan for d in days]
+        v += [reduction(m, row["climatology"], d) for d in days]
+        v += [reduction(persistence_model if label == "GLO12" else m, persistence, d)
+              if label.upper() in ("GLO12", "GLONET", "GLONET3") else np.nan for d in days]
+        values.append(v)
+        rows.append([label] + [f"{x:+.1f}" if np.isfinite(x) else "—" for x in v])
+    table_ax.set_title("(c) RMSD reduction (%)", loc="left", fontsize=17, pad=8)
+    widths = [.15] + [.85/9]*9
+    tab = table_ax.table(cellText=rows, colLabels=["System"] + [f"D{d}" for d in days]*3,
+                         colWidths=widths, cellLoc="center", bbox=[0, .15, 1, .64])
+    tab.auto_set_font_size(False)
+    tab.set_fontsize(13)
+    for k, (label, row) in enumerate(summary.items(), 1):
+        tab[k, 0].get_text().set_color(row["color"])
+        tab[k, 0].get_text().set_weight("bold")
+        for col, value in enumerate(values[k-1], 1):
+            if np.isfinite(value):
+                tab[k, col].get_text().set_color("darkgreen" if value > 0 else "firebrick" if value < 0 else "black")
+    for k in range(10):
+        tab[0, k].get_text().set_weight("bold")
+    for g, label in enumerate(("vs GLO12", "vs climatology", "vs GLO12 persistence")):
+        table_ax.text(.15 + (g+.5)*.85/3, .85, label, ha="center", va="center",
+                      fontsize=14, fontweight="bold", transform=table_ax.transAxes)
+    table_ax.text(0, .04, "Positive = improvement; — = reference or unavailable. Cross-system comparisons may use different observation samples.",
+                  fontsize=11, transform=table_ax.transAxes)
     fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(.5, .015),
                ncol=len(handles), fontsize=16)
-    fig.suptitle(f"{args.data} {variable} - {region} - {args.date1}_{args.date2}\n"
-                 "Reference-specific common samples; bias on climatology sample", fontsize=18)
-    fig.subplots_adjust(bottom=.25, top=.93, left=.12, right=.97, hspace=.30)
+    fig.suptitle(f"{args.data} {variable} - {region} - {args.date1}_{args.date2}", fontsize=18)
+    fig.subplots_adjust(bottom=.08, top=.93, left=.10, right=.97, hspace=.40)
     safe = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(region)).strip("_")
     path = args.output_dir / (f"{args.data}_{variable}_{safe}_{args.date1}_"
                               f"{args.date2}_rmsd_climatology_persistence_skill.png")
