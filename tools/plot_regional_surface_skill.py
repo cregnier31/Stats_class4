@@ -450,7 +450,8 @@ def plot_persistence_comparison(data, region, variable, args):
                   fontsize=16, transform=table_ax.transAxes)
     fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(.5, .015),
                ncol=len(handles), fontsize=22)
-    fig.suptitle(f"{args.data} {variable} - {region} - {args.date1}_{args.date2}", fontsize=18)
+    variable_title = {"uo": "Zonal current", "vo": "Meridional current"}.get(variable, variable)
+    fig.suptitle(f"{args.data} {variable_title} - {region} - {args.date1}_{args.date2}", fontsize=18)
     fig.subplots_adjust(bottom=.08, top=.93, left=.10, right=.97, hspace=.40)
     safe = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(region)).strip("_")
     path = args.output_dir / (f"{args.data}_{variable}_{safe}_{args.date1}_"
